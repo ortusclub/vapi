@@ -99,7 +99,6 @@ const DOUBLE_CALL_VM_VOICE = 'Polly.Joanna-Neural'; // Twilio TTS voice for the 
 const DOUBLE_CALL_VM_PAUSE_SEC = 6; // "Double call" VM: seconds call-2's TwiML waits (past the greeting) before reading the message (tunable)
 const SCRIPT_VERSION = '4.6.15'; // shown in the Start Calling wizard footer; keep in sync with the header Version comment
 
-const SCORE_THRESHOLD = 95;
 const ALLOWED_STATUSES = new Set(["Voicemail", "No Answer", "AI Gatekeeper"]);
 const AUTO_FOLLOWUP_TRIGGER_STATUSES = ['Voicemail', 'No Answer'];
 
@@ -123,9 +122,7 @@ const HEADER_ALIASES = {
   prospect_name: ['prospect_name', 'prospect name', 'prospectname', 'first name', 'firstname'],
   prospect_last_name: ['prospect_last_name', 'last name', 'lastname', 'surname'],
   prospect_email: ['prospect_email', 'prospect email', 'email', 'prospectemail'],
-  email_verification: ['email_verification', 'email verification', 'verification score', 'email score'],
   phone: ['first phone', 'phone number', 'firstphone'],
-  first_phone_validation: ['first_phone_validation', 'first phone validation', 'phone validation'],
   status: ['call status', 'call_status', 'vapi status', 'vapi_status'],
   lead_status: ['lead status', 'lead_status'],
   assistant: ['assistant'],
@@ -557,7 +554,7 @@ function vapiSetupCheck() {
   if (missing.length) { SpreadsheetApp.getUi().alert('❌ Missing headers:\n\n' + missing.map(x => '- ' + x).join('\n')); return; }
   const autoFollowupCols = ['auto_followup_status', 'auto_followup_preview'];
   const missingAuto = autoFollowupCols.filter(k => !cols[k]);
-  let msg = '✅ Setup OK.\n\nOptional: call_attempt, lead_quality, email_verification';
+  let msg = '✅ Setup OK.\n\nOptional: call_attempt, lead_quality';
   if (missingAuto.length) msg += '\n\n⚠️ For auto follow-up, add: ' + missingAuto.join(', ');
   msg += '\n\n🕐 Calling window: ' + callingWindowLabel_();
   SpreadsheetApp.getUi().alert(msg);
@@ -644,33 +641,9 @@ function scheduleAutoFollowup_(sheetId, sheetName, rowNum, status, prospectData)
 
   var channels = config.channels;
 
-  const shouldSendEmail = (channels === 'email' || channels === 'both');
-
-  if (shouldSendEmail && prospectData.emailVerificationScore !== undefined && prospectData.emailVerificationScore !== null) {
-    const score = Number(prospectData.emailVerificationScore);
-    if (isNaN(score) || score <= 95) {
-      Logger.log('Skipping email follow-up for row ' + rowNum + ': email_verification score ' + score + ' <= 95');
-      if (channels === 'email') {
-        try {
-          const ss = SpreadsheetApp.openById(sheetId);
-          const sh = ss.getSheetByName(sheetName);
-          if (sh) {
-            const cols = getHeaderMap_(sh);
-            if (cols.auto_followup_status) {
-              sh.getRange(rowNum, cols.auto_followup_status).setValue('⏭️ Skipped (email score ≤95)');
-            }
-          }
-        } catch (e) {
-          Logger.log('Error updating skip status: ' + e.message);
-        }
-        return;
-      }
-      if (channels === 'both') {
-        Logger.log('Email score too low - sending SMS only for row ' + rowNum);
-        channels = 'sms';
-      }
-    }
-  }
+  // Email verification gating removed: verification score is not a reliable
+  // signal, so we always attempt the configured follow-up channel(s).
+  // (Emails ending in @linkedinmembership.id are still blanked elsewhere.)
 
   var sendAt;
   if (config.specificTime) {
@@ -2568,9 +2541,6 @@ function doPost(e) {
       const rowVals = sh.getRange(rowNum, 1, 1, lastCol).getValues()[0];
       const originalEmail = cols.prospect_email ? String(rowVals[cols.prospect_email - 1] || '').trim() : '';
       const emailToUse = extracted.corrected_email || originalEmail;
-      const emailVerificationCol = cols.email_verification || null;
-      let emailVerificationScore = null;
-      if (emailVerificationCol) { emailVerificationScore = Number(rowVals[emailVerificationCol - 1]); if (isNaN(emailVerificationScore)) emailVerificationScore = null; }
       const prospectData = {
         prospectName: cols.prospect_name ? String(rowVals[cols.prospect_name - 1] || '').trim() : '',
         prospectEmail: emailToUse,
@@ -2583,8 +2553,7 @@ function doPost(e) {
         callerName: cols.caller_name ? String(rowVals[cols.caller_name - 1] || '').trim() : '',
         hostName: cols.host_name ? String(rowVals[cols.host_name - 1] || '').trim() : '',
         batchId: cols.batch_id ? String(rowVals[cols.batch_id - 1] || '').trim() : '',
-        notifyEmail: (cols.notify_email ? String(rowVals[cols.notify_email - 1] || '').trim() : '') || (Session.getActiveUser().getEmail() || ''),
-        emailVerificationScore: emailVerificationScore
+        notifyEmail: (cols.notify_email ? String(rowVals[cols.notify_email - 1] || '').trim() : '') || (Session.getActiveUser().getEmail() || '')
       };
       scheduleAutoFollowup_(sheetId, sheetName, rowNum, statusValue, prospectData);
     }
@@ -3141,7 +3110,6 @@ function _buildOutreachPreview_(mode) {
   const normMap = _buildNormHeaderMap_(sheet);
   const colName = _resolveCol_(normMap, HEADER_ALIASES.prospect_name);
   const colEmail = _resolveCol_(normMap, HEADER_ALIASES.prospect_email);
-  const colScore = _resolveCol_(normMap, HEADER_ALIASES.email_verification);
   const colPhone = _resolveCol_(normMap, HEADER_ALIASES.phone);
   const colStatus = _resolveCol_(normMap, HEADER_ALIASES.status);
   const colCaller = _resolveCol_(normMap, HEADER_ALIASES.caller_name);
@@ -3155,13 +3123,10 @@ function _buildOutreachPreview_(mode) {
     const rowNum = range.getRow() + i;
     const name = colName ? _s_(r[colName.index0]) : "";
     const email = colEmail ? _s_(r[colEmail.index0]) : "";
-    const score = colScore ? _n_(r[colScore.index0]) : NaN;
     const phone = colPhone ? _s_(r[colPhone.index0]) : "";
     const status = colStatus ? _s_(r[colStatus.index0]) : "";
     const caller = colCaller ? _s_(r[colCaller.index0]) : "";
     const reasons = [];
-    if (!colScore) reasons.push("Missing email_verification header");
-    if (!(score > SCORE_THRESHOLD)) reasons.push("email_verification <= " + SCORE_THRESHOLD);
     if (!colStatus) reasons.push("Missing Status header");
     if (!ALLOWED_STATUSES.has(status)) reasons.push("Status not allowed");
     if (mode === "email" || mode === "both") {
@@ -3174,10 +3139,10 @@ function _buildOutreachPreview_(mode) {
     }
     if (reasons.length) { skipped.push({ row: rowNum, reason: reasons.join("; ") }); return; }
     const notifyEmail = (colNotify ? _s_(r[colNotify.index0]) : "") || fallbackNotify;
-    if (mode === "email") candidates.push({ row: rowNum, recipient: email, score: score, status: status, prospectName: name, callerName: caller, batchId: colBatchId ? _s_(r[colBatchId.index0]) : "", notifyEmail: notifyEmail });
+    if (mode === "email") candidates.push({ row: rowNum, recipient: email, status: status, prospectName: name, callerName: caller, batchId: colBatchId ? _s_(r[colBatchId.index0]) : "", notifyEmail: notifyEmail });
 
-    else if (mode === "sms") candidates.push({ row: rowNum, recipient: phone, score: score, status: status, prospectName: name, callerName: caller, batchId: colBatchId ? _s_(r[colBatchId.index0]) : "", notifyEmail: notifyEmail });
-    else candidates.push({ row: rowNum, email: email, phone: phone, score: score, status: status, prospectName: name, callerName: caller, batchId: colBatchId ? _s_(r[colBatchId.index0]) : "", notifyEmail: notifyEmail });
+    else if (mode === "sms") candidates.push({ row: rowNum, recipient: phone, status: status, prospectName: name, callerName: caller, batchId: colBatchId ? _s_(r[colBatchId.index0]) : "", notifyEmail: notifyEmail });
+    else candidates.push({ row: rowNum, email: email, phone: phone, status: status, prospectName: name, callerName: caller, batchId: colBatchId ? _s_(r[colBatchId.index0]) : "", notifyEmail: notifyEmail });
   });
   return {
     sheetName: sheet.getName(),
@@ -3188,12 +3153,10 @@ function _buildOutreachPreview_(mode) {
     hasCallerNameHeader: Boolean(colCaller),
     hasEmailHeader: Boolean(colEmail),
     hasPhoneHeader: Boolean(colPhone),
-    hasScoreHeader: Boolean(colScore),
     hasStatusHeader: Boolean(colStatus),
     resolvedHeaders: {
       prospect_name: colName ? colName.raw : null,
       prospect_email: colEmail ? colEmail.raw : null,
-      email_verification: colScore ? colScore.raw : null,
       Phone: colPhone ? colPhone.raw : null,
       Status: colStatus ? colStatus.raw : null,
       caller_name: colCaller ? colCaller.raw : null
@@ -5629,8 +5592,7 @@ function debugPhoneColumn() {
   
   Logger.log('=== HEADER MAP ===');
   Logger.log('phone column index: ' + cols.phone);
-  Logger.log('first_phone_validation column index: ' + cols.first_phone_validation);
-  
+
   // Show what headers are in the sheet
   const headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
   headers.forEach(function(h, i) {
