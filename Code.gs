@@ -555,7 +555,7 @@ function vapiSetupCheck() {
   if (missing.length) { SpreadsheetApp.getUi().alert('❌ Missing headers:\n\n' + missing.map(x => '- ' + x).join('\n')); return; }
   const autoFollowupCols = ['auto_followup_status', 'auto_followup_preview'];
   const missingAuto = autoFollowupCols.filter(k => !cols[k]);
-  let msg = '✅ Setup OK.\n\nOptional: call_attempt, lead_quality';
+  let msg = '✅ Setup OK.\n\nOptional: call_attempt, lead_quality, email_verification';
   if (missingAuto.length) msg += '\n\n⚠️ For auto follow-up, add: ' + missingAuto.join(', ');
   msg += '\n\n🕐 Calling window: ' + callingWindowLabel_();
   SpreadsheetApp.getUi().alert(msg);
