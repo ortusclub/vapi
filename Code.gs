@@ -122,6 +122,7 @@ const HEADER_ALIASES = {
   prospect_name: ['prospect_name', 'prospect name', 'prospectname', 'first name', 'firstname'],
   prospect_last_name: ['prospect_last_name', 'last name', 'lastname', 'surname'],
   prospect_email: ['prospect_email', 'prospect email', 'email', 'prospectemail'],
+  email_verification: ['email_verification', 'email verification', 'verification score', 'email score'],
   phone: ['first phone', 'phone number', 'firstphone'],
   status: ['call status', 'call_status', 'vapi status', 'vapi_status'],
   lead_status: ['lead status', 'lead_status'],
@@ -641,9 +642,33 @@ function scheduleAutoFollowup_(sheetId, sheetName, rowNum, status, prospectData)
 
   var channels = config.channels;
 
-  // Email verification gating removed: verification score is not a reliable
-  // signal, so we always attempt the configured follow-up channel(s).
-  // (Emails ending in @linkedinmembership.id are still blanked elsewhere.)
+  const shouldSendEmail = (channels === 'email' || channels === 'both');
+
+  if (shouldSendEmail && prospectData.emailVerificationScore !== undefined && prospectData.emailVerificationScore !== null) {
+    const score = Number(prospectData.emailVerificationScore);
+    if (isNaN(score) || score <= 95) {
+      Logger.log('Skipping email follow-up for row ' + rowNum + ': email_verification score ' + score + ' <= 95');
+      if (channels === 'email') {
+        try {
+          const ss = SpreadsheetApp.openById(sheetId);
+          const sh = ss.getSheetByName(sheetName);
+          if (sh) {
+            const cols = getHeaderMap_(sh);
+            if (cols.auto_followup_status) {
+              sh.getRange(rowNum, cols.auto_followup_status).setValue('⏭️ Skipped (email score ≤95)');
+            }
+          }
+        } catch (e) {
+          Logger.log('Error updating skip status: ' + e.message);
+        }
+        return;
+      }
+      if (channels === 'both') {
+        Logger.log('Email score too low - sending SMS only for row ' + rowNum);
+        channels = 'sms';
+      }
+    }
+  }
 
   var sendAt;
   if (config.specificTime) {
@@ -2541,6 +2566,9 @@ function doPost(e) {
       const rowVals = sh.getRange(rowNum, 1, 1, lastCol).getValues()[0];
       const originalEmail = cols.prospect_email ? String(rowVals[cols.prospect_email - 1] || '').trim() : '';
       const emailToUse = extracted.corrected_email || originalEmail;
+      const emailVerificationCol = cols.email_verification || null;
+      let emailVerificationScore = null;
+      if (emailVerificationCol) { emailVerificationScore = Number(rowVals[emailVerificationCol - 1]); if (isNaN(emailVerificationScore)) emailVerificationScore = null; }
       const prospectData = {
         prospectName: cols.prospect_name ? String(rowVals[cols.prospect_name - 1] || '').trim() : '',
         prospectEmail: emailToUse,
@@ -2553,7 +2581,8 @@ function doPost(e) {
         callerName: cols.caller_name ? String(rowVals[cols.caller_name - 1] || '').trim() : '',
         hostName: cols.host_name ? String(rowVals[cols.host_name - 1] || '').trim() : '',
         batchId: cols.batch_id ? String(rowVals[cols.batch_id - 1] || '').trim() : '',
-        notifyEmail: (cols.notify_email ? String(rowVals[cols.notify_email - 1] || '').trim() : '') || (Session.getActiveUser().getEmail() || '')
+        notifyEmail: (cols.notify_email ? String(rowVals[cols.notify_email - 1] || '').trim() : '') || (Session.getActiveUser().getEmail() || ''),
+        emailVerificationScore: emailVerificationScore
       };
       scheduleAutoFollowup_(sheetId, sheetName, rowNum, statusValue, prospectData);
     }
