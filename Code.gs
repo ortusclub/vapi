@@ -1622,7 +1622,23 @@ Best regards,
       if (!phoneNumber) { alert('Please select a phone number'); return; }
       
       setLoading(true);
-      
+
+      var round1Type = document.querySelector('input[name=round1Type]:checked').value;
+      var cfg = {
+        assistant: assistant,
+        phoneNumber: phoneNumber,
+        round1Type: round1Type,
+        round1DelayMin: parseInt(document.getElementById('round1_delay').value) || 1,
+        round1Time: document.getElementById('round1_time').value,
+        round1Timezone: document.getElementById('round1_tz').value,
+        round1DaysFromNow: parseInt(document.getElementById('round1_days').value) || 0,
+        concurrency: parseInt(document.getElementById('concurrency').value) || 3,
+        retryAssistant: document.getElementById('retryAssistant').value,
+        autoSort: document.getElementById('autoSort').checked,
+        rounds: [],
+        followup: null
+      };
+
       // Validate calling window for Round 1 (specific time only)
       if (cfg.round1Type === 'specific') {
         try {
@@ -1662,23 +1678,7 @@ Best regards,
           }
         } catch (e) {}
       }
-      
-      var round1Type = document.querySelector('input[name=round1Type]:checked').value;
-      var cfg = {
-        assistant: assistant,
-        phoneNumber: phoneNumber,
-        round1Type: round1Type,
-        round1DelayMin: parseInt(document.getElementById('round1_delay').value) || 1,
-        round1Time: document.getElementById('round1_time').value,
-        round1Timezone: document.getElementById('round1_tz').value,
-        round1DaysFromNow: parseInt(document.getElementById('round1_days').value) || 0,
-        concurrency: parseInt(document.getElementById('concurrency').value) || 3,
-        retryAssistant: document.getElementById('retryAssistant').value,
-        autoSort: document.getElementById('autoSort').checked,
-        rounds: [],
-        followup: null
-      };
-      
+
       // Add followup config if enabled
       if (document.getElementById('enableFollowup').checked) {
         var fuTiming = document.querySelector('input[name=fuTiming]:checked').value;
